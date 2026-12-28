@@ -592,15 +592,16 @@ def formatUrl(logger: Logger, url: str, rootUrl: str) -> str:
 
 
 def getReportProducts(json_report: dict) -> str:
-    """Returns the distinct products present in a pytest-json report, comma-separated."""
-    products = []
+    """Returns the distinct products present in a pytest-json report, sorted and comma-separated.
+
+    Older reports have no "product" metadata: returns "N/A" when no test has it.
+    """
+    products = set()
     for obj in json_report["included"]:
-        if "call" not in obj["attributes"]:
-            continue
-        product = obj["attributes"]["call"]["metadata"]["product"]
-        if product not in products:
-            products.append(product)
-    return ", ".join(products) if products else "N/A"
+        product = obj["attributes"].get("call", {}).get("metadata", {}).get("product")
+        if product:
+            products.add(product)
+    return ", ".join(sorted(products)) or "N/A"
 
 
 def getTestReports(logger: Logger, environment: str):

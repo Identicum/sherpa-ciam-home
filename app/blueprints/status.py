@@ -151,22 +151,22 @@ def getAlertsStatus(logger: Logger, environment: str, config: dict) -> dict:
     return {"grafana": grafana, "alerts": alerts}
 
 
-def getLatestTestRunId(logger: Logger, environment: str) -> str:
-    """Returns the id (directory name) of the latest tests execution with a report, without parsing the reports
+def getTestRunIds(logger: Logger, environment: str) -> list:
+    """Returns the ids (directory names) of tests executions with a report, newest first
 
     Args:
         logger (Logger): Logger instance
         environment (str): Environment name
 
     Returns:
-        str: Latest tests execution id, or None
+        list: Tests execution ids, newest first
     """
     reports_dir = os.path.join(TEST_REPORTS_DIR, environment)
     if not os.path.isdir(reports_dir):
         logger.debug("Test reports path '{}' not found or not configured.", reports_dir)
-        return None
+        return []
     run_ids = [name for name in os.listdir(reports_dir) if RUN_ID_PATTERN.match(name) and os.path.isfile(os.path.join(reports_dir, name, "report.json"))]
-    return max(run_ids) if run_ids else None
+    return sorted(run_ids, reverse=True)
 
 
 def getTestReport(environment: str, run_id: str) -> dict:
@@ -187,20 +187,17 @@ def getTestReportSummary(report: dict) -> dict:
     }
 
 
-def getTestsByDimension(logger: Logger, environment: str, run_id: str, report: dict) -> dict:
+def getTestsByDimension(cases: list) -> dict:
     """Returns the failed / total tests of each value of the TEST_DIMENSIONS (realm, product), worst first
 
     Args:
-        logger (Logger): Logger instance
-        environment (str): Environment name
-        run_id (str): Tests execution id
-        report (dict): Parsed report.json
+        cases (list): Normalized test cases
 
     Returns:
         dict: dimension -> [{"name": str, "failed": int, "total": int, "status": str}]
     """
     counts = {dimension: {} for dimension in TEST_DIMENSIONS}
-    for case in utils.parse_test_report(logger, report, environment, run_id):
+    for case in cases:
         failed = case.get("outcome") in ("failed", "error")
         for dimension in TEST_DIMENSIONS:
             value = counts[dimension].setdefault(case.get(dimension) or "-", {"failed": 0, "total": 0})
@@ -215,7 +212,7 @@ def getTestsByDimension(logger: Logger, environment: str, run_id: str, report: d
 
 
 def getTestsStatus(logger: Logger, environment: str) -> dict:
-    """Returns the summary of the latest tests execution of the environment
+    """Returns the latest tests result of each product of the environment
 
     Args:
         logger (Logger): Logger instance
@@ -225,27 +222,62 @@ def getTestsStatus(logger: Logger, environment: str) -> dict:
         dict: {"status": str, "execution": str, "report_error": bool, "run": dict|None}
     """
     execution = utils.checkTestsScheduled(logger, environment=environment)
-    run_id = getLatestTestRunId(logger=logger, environment=environment)
-    if not run_id:
+    run_ids = getTestRunIds(logger=logger, environment=environment)
+    if not run_ids:
         return {"status": STATUS_UNKNOWN, "execution": execution, "report_error": False, "run": None}
-    try:
-        report = getTestReport(environment=environment, run_id=run_id)
-        summary = getTestReportSummary(report)
-    except Exception as e:
-        logger.error("Could not read test report {}/{}: {}", environment, run_id, e)
-        return {"status": STATUS_UNKNOWN, "execution": execution, "report_error": True, "run": None}
+
+    latest_cases_by_product = {}
+    latest_run_id = None
+    latest_exec_option = "N/A"
+    report_error = False
+    for run_id in run_ids:
+        try:
+            report = getTestReport(environment=environment, run_id=run_id)
+            cases = utils.parse_test_report(logger, report, environment, run_id)
+            summary = getTestReportSummary(report)
+        except Exception as e:
+            logger.error("Could not read test report {}/{}: {}", environment, run_id, e)
+            if latest_run_id is None:
+                report_error = True
+            continue
+        if latest_run_id is None:
+            latest_run_id = run_id
+            latest_exec_option = summary["exec_option"]
+            report_error = False
+        products_in_run = {}
+        for case in cases:
+            products_in_run.setdefault(case.get("product") or "-", []).append(case)
+        for product, product_cases in products_in_run.items():
+            if product not in latest_cases_by_product:
+                latest_cases_by_product[product] = product_cases
+
+    if latest_run_id is None:
+        return {"status": STATUS_UNKNOWN, "execution": execution, "report_error": report_error, "run": None}
+
+    merged_cases = [case for product_cases in latest_cases_by_product.values() for case in product_cases]
+    passed = sum(1 for case in merged_cases if case.get("outcome") == "passed")
+    failed = sum(1 for case in merged_cases if case.get("outcome") in ("failed", "error"))
     dimensions = {}
     dimensions_error = False
     try:
-        dimensions = getTestsByDimension(logger=logger, environment=environment, run_id=run_id, report=report)
+        dimensions = getTestsByDimension(merged_cases)
     except Exception as e:
-        logger.error("Could not break down the tests of report {}/{}: {}", environment, run_id, e)
+        logger.error("Could not break down the tests of environment {}: {}", environment, e)
         dimensions_error = True
     return {
-        "status": getRatioStatus(summary["failed"], summary["total"]),
+        "status": getRatioStatus(failed, len(merged_cases)),
         "execution": execution,
         "report_error": False,
-        "run": {"run_id": run_id, "display": utils.getTimestampDisplay(run_id), **summary, "dimensions": dimensions, "dimensions_error": dimensions_error},
+        "run": {
+            "run_id": latest_run_id,
+            "display": utils.getTimestampDisplay(latest_run_id),
+            "exec_option": latest_exec_option,
+            "passed": passed,
+            "failed": failed,
+            "total": len(merged_cases),
+            "dimensions": dimensions,
+            "dimensions_error": dimensions_error,
+        },
     }
 
 

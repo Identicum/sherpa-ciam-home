@@ -591,6 +591,18 @@ def formatUrl(logger: Logger, url: str, rootUrl: str) -> str:
     return f"{rootUrl}{url}"
 
 
+def getReportProducts(json_report: dict) -> str:
+    """Returns the distinct products present in a pytest-json report, comma-separated."""
+    products = []
+    for obj in json_report["included"]:
+        if "call" not in obj["attributes"]:
+            continue
+        product = obj["attributes"]["call"]["metadata"]["product"]
+        if product not in products:
+            products.append(product)
+    return ", ".join(products) if products else "N/A"
+
+
 def getTestReports(logger: Logger, environment: str):
     REPORT_ENV_DIR = f"/data/idp_testing_reports/{environment}/"
     if not os.path.exists(REPORT_ENV_DIR):
@@ -605,8 +617,10 @@ def getTestReports(logger: Logger, environment: str):
             if os.path.isdir(report_path) and os.path.isfile(report_json_path):
                 try:
                     with open(report_json_path, 'r') as f:
-                        data = json.load(f)["data"]
+                        report = json.load(f)
+                    data = report["data"]
                     custom_test_env_name = data[0].get("attributes", {}).get("environment", {}).get("custom_test_env_name", "N/A")
+                    products = getReportProducts(report)
                     summary = data[0].get("attributes", {}).get("summary", {})
                     passed = int(summary.get("passed", 0))
                     # Tests with an "error" outcome (setup/teardown errors) are reported by
@@ -614,7 +628,7 @@ def getTestReports(logger: Logger, environment: str):
                     failed = int(summary.get("failed", 0)) + int(summary.get("error", 0))
                     num_tests = int(summary.get("num_tests", 0))
                     duration = round(float(data[0].get("attributes", {}).get("summary", {}).get("duration", 0)))
-                    REPORTS_LIST.append((directory_name, custom_test_env_name, passed, failed, num_tests, duration))
+                    REPORTS_LIST.append((directory_name, custom_test_env_name, products, passed, failed, num_tests, duration))
                 except (KeyError) as e:
                     logger.warn(f"Could extracting data from {report_json_path}: {e}")
                     continue

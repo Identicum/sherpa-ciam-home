@@ -16,6 +16,14 @@
                 <option value="{{ execution_option }}">{{ execution_option }}</option>
                 {% endfor %}
             </select>
+            {% if product_options %}
+            <select name="product" id="product">
+                <option value="all">All</option>
+                {% for product in product_options %}
+                <option value="{{ product }}">{{ product }}</option>
+                {% endfor %}
+            </select>
+            {% endif %}
             <button type="submit" name="submit" class="btn btn-primary">Schedule execution</button>
         </form>
     {% elif tests_scheduled == 'scheduled' %}
@@ -32,6 +40,7 @@
                 <tr>
                     <th>Execution</th>
                     <th>Exec option</th>
+                    <th>Product</th>
                     <th>Passed</th>
                     <th>Failed</th>
                     <th>Duration [secs]</th>
@@ -39,12 +48,13 @@
                 </tr>
             </thead>
             <tbody>
-                {% for timestamp, exec_option, passed, failed, num_tests, duration in reports %}
+                {% for timestamp, exec_option, products, passed, failed, num_tests, duration in reports %}
                 <tr>
                     <td>
                         <a href="/tests/{{ environment }}/report/{{ timestamp }}" target="_blank">{{ utils.getTimestampDisplay(timestamp) }}</a>
                     </td>
-                    <td>{{exec_option}}</span></td>
+                    <td>{{exec_option}}</td>
+                    <td>{{products}}</td>
                     <td>{{passed}}</td>
                     <td>{{failed}}</td>
                     <td>{{duration}}</td>

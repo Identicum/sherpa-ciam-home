@@ -61,6 +61,11 @@
                 "dev_sandbox",
                 "dev_staging"
             ],
+            "testing_products": [
+                "idp",
+                "iamcrud",
+                "mna"
+            ],
             "deployment_nodes": 1
         },
         "test": {
@@ -74,6 +79,11 @@
                 "test_sandbox",
                 "test_private_balancer"
             ],
+            "testing_products": [
+                "idp",
+                "iamcrud",
+                "mna"
+            ],
             "deployment_nodes": 4
         },
         "prod": {
@@ -86,6 +96,11 @@
                 "prod",
                 "prod_sandbox",
                 "prod_private_balancer"
+            ],
+            "testing_products": [
+                "idp",
+                "iamcrud",
+                "mna"
             ],
             "deployment_nodes": 10
         }
